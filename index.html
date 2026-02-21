@@ -1,0 +1,164 @@
+html
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+<style>
+body{font-family:sans-serif;background:#111;color:white}
+.key{width:30%;height:70px;font-size:28px;margin:5px}
+.team{
+ background:rgba(255,255,255,0.08);
+ padding:10px;margin:6px;border-radius:8px;
+ transition:.5s;
+}
+</style>
+</head>
+
+<body>
+
+<h2>MarioKart Tournament</h2>
+
+<div id="remaining"></div>
+<div id="winBanner" style="color:gold;font-size:30px"></div>
+<div id="ranking"></div>
+<div id="tenkey"></div>
+
+<script>
+/* =========================
+ Firebase設定（自分のに変更）
+========================= */
+const firebaseConfig={
+ apiKey:"XXXX",
+ authDomain:"XXXX",
+ databaseURL:"XXXX",
+ projectId:"XXXX"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db=firebase.database();
+
+/* =========================
+ 大会ID
+========================= */
+const TID=new URLSearchParams(location.search)
+           .get("id")||"test";
+
+/* =========================
+ ポイント
+========================= */
+const POINTS=[
+15,12,10,9,9,8,8,7,7,
+6,6,6,5,5,5,4,4,4,
+3,3,3,2,2,1
+];
+
+/* =========================
+ 状態
+========================= */
+let activePos=1;
+
+/* =========================
+ レース入力
+========================= */
+function addInput(team){
+
+ db.ref(`tournaments/${TID}/current/${activePos}`)
+   .set(team);
+
+ activePos++;
+}
+
+/* =========================
+ レース完成監視
+========================= */
+db.ref(`tournaments/${TID}/current`)
+.on("value",snap=>{
+
+ let data=snap.val()||{};
+ let keys=Object.keys(data);
+
+ if(keys.length===24){
+   finalizeRace(data);
+ }
+});
+
+/* =========================
+ レース確定
+========================= */
+function finalizeRace(race){
+
+ let teamScores={};
+
+ Object.entries(race).forEach(([pos,team])=>{
+   let pts=POINTS[pos-1];
+   teamScores[team]=(teamScores[team]||0)+pts;
+ });
+
+ Object.entries(teamScores).forEach(([team,pts])=>{
+   db.ref(`tournaments/${TID}/teams/${team}/score`)
+     .transaction(v=>(v||0)+pts);
+ });
+
+ db.ref(`tournaments/${TID}/finished`)
+   .transaction(v=>(v||0)+1);
+
+ db.ref(`tournaments/${TID}/current`).remove();
+}
+
+/* =========================
+ 表示更新（リアルタイム）
+========================= */
+db.ref(`tournaments/${TID}`)
+.on("value",snap=>{
+
+ let state=snap.val();
+ if(!state||!state.teams)return;
+
+ let teams=Object.entries(state.teams)
+   .map(([name,d])=>({name,...d}))
+   .sort((a,b)=>b.score-a.score);
+
+ let leader=teams[0].score;
+
+ let html="";
+
+ teams.forEach((t,i)=>{
+
+   let games=t.wins+t.losses+t.draws||0;
+   let winrate=games?((t.wins/games)*100).toFixed(1):0;
+
+   html+=`
+   <div class="team">
+   ${i+1}. ${t.name}
+   ${t.score}pt
+   W:${t.wins||0}
+   L:${t.losses||0}
+   D:${t.draws||0}
+   (${winrate}%)
+   差:${leader-t.score}
+   </div>`;
+ });
+
+ ranking.innerHTML=html;
+});
+
+/* =========================
+ スマホテンキー
+========================= */
+const keys=["1","2","3","4","5","6","7","8","9","0"];
+
+keys.forEach(k=>{
+ tenkey.innerHTML+=`<button class="key">${k}</button>`;
+});
+
+document.querySelectorAll(".key").forEach(btn=>{
+ btn.onclick=()=>addInput(btn.innerText);
+});
+</script>
+
+</body>
+</html>
